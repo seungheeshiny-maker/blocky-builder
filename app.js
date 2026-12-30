@@ -295,18 +295,20 @@ function rTime(){const u=U(),scenes=u.time,pr=unitProg();const b=unitFrame(1,{no
     const no=scenes.slice(0,S.idx+1).filter(x=>x.type==='scene').length;st.querySelector('.cnt').textContent=pad(no)+' / '+pad(nScene);st.querySelector('.prog i').style.width=Math.round(S.idx/Math.max(1,scenes.length-1)*100)+'%';
     const tag=st.querySelector('.pvtag');if(tag)tag.textContent='씬 '+sc.id;
     const old=st.querySelector('.check');if(old)old.remove();const fc=$('.face');
-    if(sc.type==='tap_check'){if(fc)fc.hidden=false;host.style.visibility='hidden';runCheck(sc);return;}
+    if(sc.type==='tap_check'){if(fc)fc.hidden=false;motion('talk');runCheck(sc);return;}
     if(fc)fc.hidden=true;host.style.visibility='';
     const tl=(sc.tl&&(sc.tl[P.lang]||sc.tl.ko))||{start:[],cues:{},end:[]};echo.classList.remove('show');if(S.preview)showPlan(sc,tl);
     const m=String(sc.motion||'talk').split('→');motion(m[0]);enqueue(tl.start);let n=0;
     say(L(sc.say),()=>{if(m[1])motion(m[1]);enqueue(tl.end);whenIdle(()=>later(nextScene,700));},
       seg=>{if(!(seg.bold&&seg.en))return;const hk=tl.cues[n++];if(hk)enqueue(hk);});}
-  function runCheck(sc){const k=scenes.slice(0,S.idx+1).filter(x=>x.type==='tap_check').length;const col=sc.options.some(o=>o.length>=3);
-    const box=h('div','check',`<span class="tag">CHECK ${k} / ${nCheck}</span><h3>${md(L(sc.say))}</h3><div class="opts${col?' col':''}"></div>`);const opts=box.querySelector('.opts');let tries=0,done=false;
-    sc.options.forEach((o,idx)=>{const bt=h('button','opt');o.forEach(bl=>bt.appendChild(blk(bl[0],bl[1])));
-      bt.onclick=()=>{if(done)return;if(idx===sc.answer){done=true;SFX.ok();stamp('ok');say(ko_en('좋았어!','**That\'s it!**'),()=>later(nextScene,500));}
+  function runCheck(sc){const k=scenes.slice(0,S.idx+1).filter(x=>x.type==='tap_check').length;const sent=sc.options.some(o=>o.length>=2);
+    const box=h('div','check',`<div class="ckcard"><span class="tag">CHECK UP<i>${k} / ${nCheck}</i></span><h3>${md(L(sc.say))}</h3><div class="opts${sent?' col':''}"></div></div>`);const opts=box.querySelector('.opts');let tries=0,done=false;
+    sc.options.forEach((o,idx)=>{const bt=h('button','opt'+(sent?' line':''));
+      if(sent){bt.appendChild(h('i','',String.fromCharCode(65+idx)));bt.appendChild(h('span','',o.map(bl=>bl[0]).join(' ')));}   // 문장 보기는 블록으로 나누지 않고 통으로
+      else o.forEach(bl=>bt.appendChild(blk(bl[0],bl[1])));
+      bt.onclick=()=>{if(done)return;if(idx===sc.answer){done=true;bt.classList.add('right');SFX.ok();stamp('ok');say(ko_en('좋았어!','**That\'s it!**'),()=>later(nextScene,500));}
         else{tries++;SFX.bad();bt.classList.remove('shake');void bt.offsetWidth;bt.classList.add('shake');say(L(sc.wrong));
-          if(tries>=2)[...opts.children].forEach((c,j)=>{if(j===sc.answer)c.firstChild.classList.add('glow');else c.classList.add('dim');});}};opts.appendChild(bt);});
+          if(tries>=2)[...opts.children].forEach((c,j)=>{if(j===sc.answer)(sent?c:c.firstChild).classList.add('glow');else c.classList.add('dim');});}};opts.appendChild(bt);});
     st.appendChild(box);say(L(sc.say));}
   if(S.preview){const nav=h('div','pvnav',`<span class="pvtag"></span>`);[['‹ 이전',()=>jump(S.idx-1)],['↻ 다시',()=>jump(S.idx)],['다음 ›',()=>jump(S.idx+1)],['동작 표',()=>{S.pvPlan=!S.pvPlan;const x=st.querySelector('.pvplan');if(x)x.hidden=!S.pvPlan;}],['검사 결과',()=>go('preview')]].forEach(([t,f])=>{const bt=h('button','',t);bt.onclick=f;nav.appendChild(bt);});st.appendChild(nav);}
   setStage(S.idx);runScene();}
