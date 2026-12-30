@@ -98,8 +98,8 @@ function finderEn(line,sentences){
 }
 
 /* ---------- 장면 유형 ---------- */
-const TYPES=['말만 하기','블록 놓기','블록 바꾸기','단어 바꿔 끼우기','문장 완성','틀린 예 (무너짐)','틀린 예 (흔들림)','표로 정리','확인 문제'];
-const AUTO_MOTION={'말만 하기':'talk','블록 놓기':'lift','블록 바꾸기':'talk','단어 바꿔 끼우기':'talk','문장 완성':'jump','틀린 예 (무너짐)':'tilt→jump','틀린 예 (흔들림)':'tilt','표로 정리':'lift'};
+const TYPES=['말만 하기','무대 비우기','블록 놓기','블록 바꾸기','단어 바꿔 끼우기','문장 완성','틀린 예 (무너짐)','틀린 예 (흔들림)','표로 정리','확인 문제'];
+const AUTO_MOTION={'말만 하기':'talk','무대 비우기':'talk','블록 놓기':'lift','블록 바꾸기':'talk','단어 바꿔 끼우기':'talk','문장 완성':'jump','틀린 예 (무너짐)':'tilt→jump','틀린 예 (흔들림)':'tilt','표로 정리':'lift'};
 const MOTIONS=['talk','wave','lift','jump','tilt','tilt→jump'];
 function lockType(U,word){const w=nrm(word).split(' ').pop();for(const type of Object.keys(U.locks||{})){if((U.locks[type]||[]).some(v=>v===w))return type;}return null;}
 const hasKey=row=>row.some(b=>b.role==='key');
@@ -126,6 +126,7 @@ function planScene(U,r,stage,warn){
     }else steps.push({row:cp(A),cues:[sent(A)],fb:fb||'start',anim:'show',base:true});
     cur=A;};
   if(type==='말만 하기'){ if(A0.length)showA(); }
+  else if(type==='무대 비우기'){ steps.push({row:[],cues:[],fb:'start',anim:'show',quiet:true});cur=[]; }
   else if(type==='블록 놓기'){ if(!A0.length)throw new Error('"블록" 칸이 비어 있습니다.');showA();steps.push({op:{op:'snap'},cues:[sent(cur)],fb:'none',after:'last',onlyLater:true}); }
   else if(type==='문장 완성'){ showA();steps.push({op:{op:'snap'},cues:[],fb:'start'});steps.push({op:{op:'echo',text:sent(cur),ms:3000},cues:[sent(cur)],fb:'start'}); addSent(cur); }
   else if(type==='블록 바꾸기'||type==='틀린 예 (흔들림)'||type==='틀린 예 (무너짐)'){
@@ -246,7 +247,7 @@ function convertBook(sheets,fileName){
       const sc={id,type:'scene',say:{ko:line.ko,en:line.en},motion:'talk',tl:{ko:{start:[],cues:{},end:[]},en:{start:[],cues:{},end:[]}},final:{row:pack(stage.row),grid:null}};
       const mo=str(col(r,'블로키 모션'));
       if(mo&&MOTIONS.indexOf(mo)<0)say('주의',where,'블로키 모션 "'+mo+'"을(를) 모릅니다. 자동으로 정합니다. ('+MOTIONS.join(', ')+')');
-      sc.motion=mo&&MOTIONS.indexOf(mo)>=0?mo:(first&&type==='말만 하기'?'wave':(AUTO_MOTION[type]||'talk'));first=false;
+      sc.motion=mo&&MOTIONS.indexOf(mo)>=0?mo:(first&&(type==='말만 하기'||type==='무대 비우기')?'wave':(AUTO_MOTION[type]||'talk'));first=false;
       try{
         if(TYPES.indexOf(type)<0)throw new Error(type?'장면 유형 "'+type+'"을(를) 모릅니다. 목록에서 골라 주세요.':'장면 유형이 비어 있습니다.');
         const rr={type,say:line,A:[],B:[],grid:[]};

@@ -46,10 +46,10 @@ function speak(text,done,onSeg){done=done||(()=>{});const tok=++speakToken,my=RT
   if(useSynth)synth.cancel();
   const next=()=>{if(tok!==speakToken||my!==RT){return;}if(i>=list.length){fin();return;}const s=list[i++];
     if(s.pause){setTalking(false);setTimeout(next,window.BB_FAST?5:s.pause);return;}
-    setTalking(true);if(onSeg)try{onSeg(s);}catch(e){console.error(e);}
-    if(!useSynth){setTimeout(next,window.BB_FAST?12:Math.max(500,s.say.length*(s.en?75:110)));return;}
+    let fired=false;const fire=()=>{if(fired||tok!==speakToken||my!==RT)return;fired=true;setTalking(true);if(onSeg)try{onSeg(s);}catch(e){console.error(e);}};
+    if(!useSynth){fire();setTimeout(next,window.BB_FAST?12:Math.max(500,s.say.length*(s.en?75:110)));return;}
     const u=new SpeechSynthesisUtterance(s.say);u.lang=s.en?'en-US':'ko-KR';const v=pickVoice(s.en?'en':'ko');if(v)u.voice=v;u.rate=s.en?0.85:1;u.pitch=1.15;
-    let ended=false;const end=()=>{if(ended)return;ended=true;clearTimeout(wd);setTimeout(next,60);};u.onend=end;u.onerror=end;
+    let ended=false;const end=()=>{if(ended)return;ended=true;fire();clearTimeout(wd);setTimeout(next,60);};u.onend=end;u.onerror=end;u.onstart=fire;setTimeout(fire,700);
     const wd=setTimeout(()=>{if(!ended){ended=true;try{synth.cancel();}catch(e){}setTimeout(next,80);}},Math.max(2500,s.say.length*260));synth.speak(u);};
   next();}
 function stopSpeech(){speakToken++;setTalking(false);if(synth)try{synth.cancel();}catch(e){}}
@@ -158,7 +158,7 @@ function readExcel(files){if(!files.length)return;loadXLSX(()=>{PV.files=[];PV.r
         if(sheets['용어'])PV.report.push({level:'주의',file:f.name,where:'파일',msg:'용어 목록 파일은 미리보기에서 읽지 않습니다.'});
         else{const r=BBLib.convertBook(sheets,f.name);Object.assign(UNITS,r.units);Object.keys(r.units).forEach(id=>{delete P.prog[id];PV.units.push(id);});PV.report=PV.report.concat(r.report);}
       }catch(e){PV.report.push({level:'오류',file:f.name,where:'파일',msg:'읽지 못했습니다: '+e.message});}
-      PV.files.push(f.name);if(--left===0){refreshLevels();S.preview=true;go('preview');}};fr.readAsArrayBuffer(f);});});}
+      PV.files.push(f.name);if(--left===0){refreshLevels();S.preview=true;S.pvPlan=true;go('preview');}};fr.readAsArrayBuffer(f);});});}
 function rPreview(){screen(0);BGM.set(null);const d=h('div','pv');const nE=PV.report.filter(r=>r.level==='오류').length,nW=PV.report.length-nE;
   d.appendChild(h('h1','','엑셀 미리보기'));d.appendChild(h('p','sub',PV.files.join(' · ')));
   const top=h('div','pvtop');const sum=h('div','card pvsum',`<b class="${nE?'bad':'good'}">${nE?'오류 '+nE+'건':'오류 없음'}</b><span>주의 ${nW}건</span>`);top.appendChild(sum);
@@ -276,6 +276,19 @@ function rTime(){const u=U(),scenes=u.time,pr=unitProg();const b=unitFrame(1,{no
   const setStage=k=>{/* k번째 씬이 시작될 때의 무대 */let f=null;for(let q=k-1;q>=0;q--){if(scenes[q].type==='scene'){f=scenes[q].final;break;}}
     Q=[];busy=false;idle=null;msg.classList.remove('show');echo.classList.remove('show');curRow=[];slots.innerHTML='';gridOff();
     if(f){renderRow(f.row||[],'show',true);if(f.grid)showGrid(f.grid,true);}sizeSlots();};
+  /* 미리보기: 이 씬에서 언제 무엇이 일어나는지 글로 보여 준다 */
+  function showPlan(sc,tl){let box=st.querySelector('.pvplan');if(!box){box=h('div','pvplan');st.appendChild(box);}box.hidden=!S.pvPlan;
+    let row=curRow.map(b=>b.slice());const T=r=>r.map(b=>b[0]).join(' ');
+    const tell=op=>{if(op.op==='row'){const o=x=>({t:x[0],role:x[1]});const a=row,b=op.row;let out=[];
+        if(!b.length)out.push('무대를 비움');else if(op.anim==='show'||!a.length&&b.length>1)out.push('문장이 나타남: '+T(b));
+        else BBLib.align(a.map(o),b.map(o)).ops.forEach(e=>{if(e.k==='ins')out.push('"'+b[e.j][0]+'" 블록이 내려옴');else if(e.k==='rep')out.push('"'+a[e.i][0]+'" → "'+b[e.j][0]+'"');else if(e.k==='del')out.push('"'+a[e.i][0]+'" 블록이 빠짐');
+          else if((a[e.i][2]||'')!==(b[e.j][2]||''))out.push('"'+b[e.j][0]+'" 자물쇠 '+(b[e.j][2]==='open'?'열림':'잠김'));});
+        row=b.map(x=>x.slice());return out.join(', ')||'그대로';}
+      return {snap:'블록이 반짝',echo:'문장이 크게 뜸',swap:'앞의 두 블록이 자리를 바꿈',wobble:'흔들림',collapse:'무너짐',restore:'제자리로 돌아옴',grid:'표가 나타남'}[op.op]||op.op;};
+    const bolds=segs(L(sc.say)).filter(x=>x.bold&&x.en).map(x=>x.t);const lines=[];
+    const add=(when,ops)=>{if(ops&&ops.length)lines.push('<div><b>'+when+'</b><span>'+ops.map(tell).join(' → ').replace(/</g,'&lt;')+'</span></div>');};
+    add('씬이 시작될 때',tl.start);Object.keys(tl.cues).map(Number).sort((a,b)=>a-b).forEach(n=>add('"'+(bolds[n]||'?')+'"를 읽을 때',tl.cues[n]));add('대사가 끝난 뒤',tl.end);
+    box.innerHTML='<h4>씬 '+sc.id+' · 언제 무엇이</h4>'+(lines.join('')||'<div><span>블록 동작 없음 (말만 함)</span></div>');}
   function nextScene(){reset();/* 같은 화면 안에서 다음 씬으로: 남은 타이머와 음성만 끊는다 */if(Q.length||busy){setStage(S.idx+1);}if(S.idx<scenes.length-1){S.idx++;runScene();}else enterStage(2);}
   function jump(k){reset();S.idx=Math.max(0,Math.min(scenes.length-1,k));setStage(S.idx);runScene();}
   function runScene(){const sc=scenes[S.idx];pr.at={stage:1,idx:S.idx};save();
@@ -284,7 +297,7 @@ function rTime(){const u=U(),scenes=u.time,pr=unitProg();const b=unitFrame(1,{no
     const old=st.querySelector('.check');if(old)old.remove();const fc=$('.face');
     if(sc.type==='tap_check'){if(fc)fc.hidden=false;host.style.visibility='hidden';runCheck(sc);return;}
     if(fc)fc.hidden=true;host.style.visibility='';
-    const tl=(sc.tl&&(sc.tl[P.lang]||sc.tl.ko))||{start:[],cues:{},end:[]};
+    const tl=(sc.tl&&(sc.tl[P.lang]||sc.tl.ko))||{start:[],cues:{},end:[]};echo.classList.remove('show');if(S.preview)showPlan(sc,tl);
     const m=String(sc.motion||'talk').split('→');motion(m[0]);enqueue(tl.start);let n=0;
     say(L(sc.say),()=>{if(m[1])motion(m[1]);enqueue(tl.end);whenIdle(()=>later(nextScene,700));},
       seg=>{if(!(seg.bold&&seg.en))return;const hk=tl.cues[n++];if(hk)enqueue(hk);});}
@@ -295,7 +308,7 @@ function rTime(){const u=U(),scenes=u.time,pr=unitProg();const b=unitFrame(1,{no
         else{tries++;SFX.bad();bt.classList.remove('shake');void bt.offsetWidth;bt.classList.add('shake');say(L(sc.wrong));
           if(tries>=2)[...opts.children].forEach((c,j)=>{if(j===sc.answer)c.firstChild.classList.add('glow');else c.classList.add('dim');});}};opts.appendChild(bt);});
     st.appendChild(box);say(L(sc.say));}
-  if(S.preview){const nav=h('div','pvnav',`<span class="pvtag"></span>`);[['‹ 이전',()=>jump(S.idx-1)],['↻ 다시',()=>jump(S.idx)],['다음 ›',()=>jump(S.idx+1)],['검사 결과',()=>go('preview')]].forEach(([t,f])=>{const bt=h('button','',t);bt.onclick=f;nav.appendChild(bt);});st.appendChild(nav);}
+  if(S.preview){const nav=h('div','pvnav',`<span class="pvtag"></span>`);[['‹ 이전',()=>jump(S.idx-1)],['↻ 다시',()=>jump(S.idx)],['다음 ›',()=>jump(S.idx+1)],['동작 표',()=>{S.pvPlan=!S.pvPlan;const x=st.querySelector('.pvplan');if(x)x.hidden=!S.pvPlan;}],['검사 결과',()=>go('preview')]].forEach(([t,f])=>{const bt=h('button','',t);bt.onclick=f;nav.appendChild(bt);});st.appendChild(nav);}
   setStage(S.idx);runScene();}
 
 /* ================= ③ Block Build ================= */
