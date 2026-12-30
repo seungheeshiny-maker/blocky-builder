@@ -39,7 +39,7 @@ function segs(text){
 }
 
 /* ---------- 블록 표기 ---------- */
-function blkLegacy(s){s=String(s).trim();const m=s.match(/^(.*)\(([\w]+)(?::[^)]*)?\)$/);if(m)return [m[1].trim(),m[2]];return [s,SUBJ.has(s.replace(/[.?!]/g,'').toLowerCase())?'subj':'verb'];}
+function blkLegacy(s){s=String(s).trim();const m=s.match(/^(.*)\(\s*([\w]+)\s*(?::\s*([^)]*))?\)$/);if(m)return m[3]&&m[3].trim()?[m[1].trim(),m[2],m[3].trim()]:[m[1].trim(),m[2]];return [s,SUBJ.has(s.replace(/[.?!]/g,'').toLowerCase())?'subj':'verb'];}
 function blocksLegacy(s){s=String(s==null?'':s);if(s.indexOf('|')<0&&s.indexOf('(')<0&&s.trim().indexOf(' ')>0)return s.trim().split(/\s+/).map(blkLegacy);return s.split(/\s*\|\s*/).filter(x=>x.trim()).map(blkLegacy);}
 /* 새 표기: 글자(역할) 또는 글자(역할:라벨). 역할을 안 쓰면 앞 문장에서 물려받는다. */
 function parseBlock(s){s=String(s).trim();const m=s.match(/^(.*)\(\s*([A-Za-z]+)\s*(?::\s*([^)]*))?\)$/);if(m)return {t:m[1].trim(),role:m[2].toLowerCase(),label:(m[3]||'').trim(),lock:''};return {t:s,role:'',label:'',lock:''};}

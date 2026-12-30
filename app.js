@@ -128,7 +128,8 @@ const norm=t=>String(t||'').toLowerCase().replace(/[’]/g,"'").replace(/[^a-z' 
 const lockOf=(u,word)=>{const w=norm(word).split(' ').pop();const irr={kept:'keep',began:'begin',begun:'begin'};const base=irr[w]||w;for(const [type,list] of Object.entries(u.locks||{})){for(const v of list){const stem=v.replace(/e$/,'');if(base===v||base.startsWith(stem))return {type,verb:v};}}return null;};
 const lockIcon='🔒';
 function labelOf(u,b){return u.level===1?(u.labels[b[1]]||''):'';}
-function rowOf(u,blocks,o={}){const r=h('div','row'+(blocks.length>=4?' tight n'+blocks.length:''));blocks.forEach(b=>{if(!b)return;const lk=b[1]==='verb'&&lockOf(u,b[0]);r.appendChild(blk(b[0],b[1],{label:o.labels?labelOf(u,b):'',lock:lk?lockIcon:''}));});return r;}
+const labOpt=(u,b)=>b[2]||labelOf(u,b);
+function rowOf(u,blocks,o={}){const r=h('div','row'+(blocks.length>=4?' tight n'+blocks.length:''));blocks.forEach(b=>{if(!b)return;const lk=b[1]==='verb'&&lockOf(u,b[0]);r.appendChild(blk(b[0],b[1],{label:o.labels?labOpt(u,b):'',lock:lk?lockIcon:''}));});return r;}
 
 /* ================= 길잡이 ================= */
 function go(route,params){S.route=route;Object.assign(S,params||{});rerender();}
@@ -186,7 +187,8 @@ function rTown(){screen(0);BGM.set(null);app.appendChild(header({me:true}));cons
   [['rain','Block Rain','#2B1E63','▦'],['quiz','Blocky Quiz','#1E4D44','?'],['tower','Tower Rush','#8C74B8','▤']].forEach(x=>{const soon=x[0]==='tower';const t=h('button','gt'+(soon?' soon':''));t.style.background=x[2];
     t.innerHTML=`<div class="ic">${x[3]}</div><div><div class="t">${x[1]}</div><div class="d">${soon?ko_en('확인 중','Coming soon'):'🏆 '+(P.best[x[0]]||0).toLocaleString()}</div><span class="play">${soon?ko_en('준비 중','Soon'):'▶ Play'}</span></div>`;
     t.onclick=()=>{if(soon)toast(ko_en('Tower Rush는 준비 중이야','Tower Rush is coming soon'));else go('gstart',{game:x[0]});};gt.appendChild(t);});
-  g.appendChild(gt);b.appendChild(g);app.appendChild(b);}
+  g.appendChild(gt);b.appendChild(g);app.appendChild(b);
+  const pv=h('button','pvlink',ko_en('엑셀 미리보기','Excel preview'));pv.onclick=()=>pickExcel();app.appendChild(pv);}
 
 /* ================= Level ================= */
 function rLevel(){const lv=S.lv,bk=S.book;screen(lv);BGM.set(null);app.appendChild(header({}));
@@ -215,7 +217,7 @@ function rTrans(){const u=U(),i=S.stage;screen(u.level);BGM.set(null);const pr=u
 
 /* ================= ① Warm-Up ================= */
 const pad=n=>String(n).padStart(2,'0');
-const lab=(u,b,tight)=>{const t=(u.labels||{})[b[1]]||'';return t.length<=(tight?7:9)?t:'';};
+const lab=(u,b,tight)=>{if(b[2])return b[2];const t=(u.labels||{})[b[1]]||'';return t.length<=(tight?7:9)?t:'';};
 function qcard(ko,no){return h('div','card qcard',`<span class="no">${no||''}</span>${ko}`);}
 function rWarm(){const u=U(),w=u.warmup,i=S.idx,s=w[i];const b=unitFrame(0,{cls:'wu'});
   b.appendChild(h('h4','',"Today's sentence"+(w.length>1?'s':'')));const c=h('div','card',`<div class="ko">${s.ko}</div>`);const row=h('div','row');
