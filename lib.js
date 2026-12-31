@@ -261,9 +261,12 @@ function planMarked(U,r,stage,warn){
       const G=arg.split(/\s*(?:\/\/|\n)\s*/).map(x=>x.trim()).filter(Boolean).map(parseRow);
       G.forEach((row,ri)=>row.forEach((b,ci)=>{if(!b.role){for(let q=ri-1;q>=0;q--){if(G[q][ci]&&G[q][ci].role){b.role=G[q][ci].role;break;}}}}));G.forEach((row,ri)=>needRoles(row,'표 '+(ri+1)+'번째 줄'));
       grid=G.map(pack);ops.push({op:'grid',rows:grid});}
-    else if(act==='무너짐'){if(cur.length<2)throw new Error('무너짐: 무대에 블록이 2개 이상 있어야 합니다.');let a=0,b=1;
-      if(arg){const m=arg.replace(/→\s*복구\s*$/,'').match(/^(.+?)\s*(?:↔|<->|<=>)\s*(.+)$/);if(!m)throw new Error('무너짐: "They ↔ were"처럼 써 주세요 (비우면 앞의 두 블록).');a=findIdx(parseBlock(m[1]).t);b=findIdx(parseBlock(m[2]).t);if(a<0||b<0)throw new Error('무너짐: 무대에 없는 블록입니다.');}
-      const W=cp(cur);const tmp=W[a];W[a]=W[b];W[b]=tmp;ops.push(rowOp(W,'diff'));ops.push({op:'wobble'});ops.push({op:'collapse'});ops.push({op:'restore',row:pack(cur)});}
+    else if(act==='무너짐'){if(cur.length<2)throw new Error('무너짐: 무대에 블록이 2개 이상 있어야 합니다.');let W;
+      if(!arg){W=cp(cur).reverse();}   // 비우면 순서를 거꾸로
+      else{const want=parseRow(arg.replace(/→\s*복구\s*$/,''));if(want.length!==cur.length)throw new Error('무너짐: 무대의 블록 '+cur.length+'개를 모두 섞어서 써 주세요. (지금 무대: '+sent(cur)+')');
+        const used=new Set();W=want.map(w=>{const k=cur.findIndex((b,i)=>!used.has(i)&&same(b,w));if(k<0)throw new Error('무너짐: 무대에 "'+w.t+'" 블록이 없습니다. (지금 무대: '+sent(cur)+')');used.add(k);return Object.assign({},cur[k]);});
+        if(sent(W)===sent(cur))throw new Error('무너짐: 섞인 순서가 지금 문장과 같습니다.');}
+      ops.push(rowOp(W,'diff'));ops.push({op:'wobble'});ops.push({op:'collapse'});ops.push({op:'restore',row:pack(cur)});}
     else if(act==='흔들림'){if(!arg)throw new Error('흔들림: 틀린 문장을 써 주세요. 예 [흔들림: I | enjoy | read(verb) | books.]');const W=inherit(parseRow(arg),cur);needRoles(W,'흔들림');W.forEach(b=>{const s=cur.find(x=>same(x,b));b.lock=s?s.lock:'';});
       ops.push(rowOp(W,'diff'));ops.push({op:'wobble'});ops.push(Object.assign(rowOp(cur,'show'),{quiet:1}));}
     return ops;};
@@ -303,11 +306,11 @@ function convertBook(sheets,fileName){
       const id=r['씬'],type=str(col(r,'장면 유형','유형')),where=W('Blocky Time 씬 '+id);
       const line=ke(r['대사 ko'],r['대사 en']);
       if(!line.ko){say('오류',where,'대사가 비어 있습니다.');}
-      if(type==='확인 문제'){
-        const opts=str(col(r,'보기')).split(/\s+\/\s+/).filter(Boolean).map(blocksLegacy);const ans=parseInt(col(r,'정답'),10);
-        if(opts.length<2)say('오류',where,'"보기" 칸에 보기를 2개 이상, " / "로 나눠 써 주세요.');
-        if(!(ans>=1&&ans<=opts.length))say('오류',where,'"정답 번호"는 1~'+opts.length+' 사이 숫자여야 합니다.');
-        T.push({id,type:'tap_check',say:line,options:opts,answer:(ans||1)-1,wrong:ke(r['오답 피드백 ko'],r['오답 피드백 en'])});return;}
+      if(type==='확인 문제'||type==='문제'){
+        const opts=str(col(r,'보기')).split(/\s+\/\s+/).filter(Boolean).map(blocksLegacy);const ansRaw=col(r,'정답');let ans=1;
+        if(ansRaw!=null&&ansRaw!==''){ans=parseInt(ansRaw,10);if(!(ans>=1&&ans<=opts.length)){say('오류',where,'"정답 번호"는 1~'+opts.length+' 사이 숫자여야 합니다.');ans=1;}}
+        if(opts.length<2)say('오류',where,'"보기" 칸에 보기를 2개 이상, " / "로 나눠 써 주세요. 정답은 맨 앞에 씁니다(보일 때는 섞임).');
+        T.push({id,type:'tap_check',say:line,options:opts,answer:ans-1,wrong:ke(r['오답 피드백 ko'],r['오답 피드백 en'])});return;}
       const posRaw=str(col(r,'블로키 위치'));const pos=posRaw?POS[posRaw]:null;if(posRaw&&!pos)say('주의',where,'블로키 위치 "'+posRaw+'"을(를) 모릅니다. 중앙 또는 우측으로 써 주세요.');
       const marked=!type||type==='장면'||/\{[^}]*\}/.test(line.ko)||END_RE.test(line.ko);END_RE.lastIndex=0;
       const cellA=r['블록']==null?'':String(r['블록']),cellB=str(col(r,'바뀐 뒤'));
