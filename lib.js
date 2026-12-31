@@ -342,6 +342,7 @@ function convertBook(sheets,fileName){
     U.speak.forEach((s,k)=>{if(nrm(s.blocks.map(b=>b[0]).join(' '))!==nrm(s.en))say('주의',W('Speak & Stack '+(k+1)+'번'),'en 문장과 blocks의 글자가 다릅니다.');});
     U.talk=mine('5_TalkToBlocky').map(r=>({say:ke(r['블로키 ko'],r['블로키 en']),preset:blocksLegacy(col(r,'미리 놓인 블록')),pattern:str(col(r,'허용 패턴')),hint:ke(r['힌트 ko'],r['힌트 en'])}));
     const F={};fb.forEach(r=>{if(str(r.unit)==='공통')F[str(r['단계'])+'|'+str(r['상황'])]=ke(r.ko,r.en);});fb.forEach(r=>{if(+r.unit===n)F[str(r['단계'])+'|'+str(r['상황'])]=ke(r.ko,r.en);});
+    if(!U.known.length){const seen=new Set();[].concat(U.warmup.map(x=>x.blocks),U.speak.map(x=>x.blocks)).forEach(bls=>bls.forEach(b=>{if(b&&b[1]!=='subj'){const w=String(b[0]).replace(/[.?!,]+$/,'').toLowerCase();if(w&&!seen.has(w)){seen.add(w);U.known.push(w);}}}));}   // vocab.known_words가 없으면 이 과의 문장에서 모은다
     U.fb=F;units[U.id]=U;});
   if(!Object.keys(units).length)say('주의','0_Unit','내용이 입력된 유닛이 없습니다. (title.ko가 있는 유닛만 읽습니다.)');
   return {units,report};

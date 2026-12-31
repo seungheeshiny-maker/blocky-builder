@@ -96,7 +96,7 @@ function needMic(then){if(S.noMic||P.mic==='ok'||window.BB_FAKE){then();return;}
     [ko_en('나중에','Later'),'',()=>{S.noMic=true;then();}]]});}
 
 /* ---------- 공통 부품 ---------- */
-function blk(text,role,o={}){const d=h('div','blk '+(role||'')+(o.cls?' '+o.cls:''));d.textContent=text;if(o.label)d.appendChild(h('small','',o.label));if(o.lock)d.appendChild(h('span','lock',o.lock));return d;}
+function blk(text,role,o={}){const d=h('div','blk '+(role||'')+(o.cls?' '+o.cls:''));d.textContent=text;if(o.label)d.appendChild(h('small',o.label.length>8?'long':'',o.label));if(o.lock)d.appendChild(h('span','lock',o.lock));return d;}
 function toast(m){let t=$('#toast');if(!t){t=h('div');t.id='toast';app.appendChild(t);}t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2000);}
 function popup(o){const d=h('div','dimmer');const p=h('div','popup');p.innerHTML=(o.face?`<img src="img/${o.face}.webp" alt="">`:'')+`<h3>${o.title}</h3><p>${o.body||''}</p><div class="btns"></div>`;
   o.btns.forEach(b=>{const bt=h('button','btn '+(b[1]||''),b[0]);bt.onclick=()=>{d.remove();b[2]&&b[2]();};p.querySelector('.btns').appendChild(bt);});d.appendChild(p);app.appendChild(d);return d;}
@@ -123,12 +123,12 @@ function micState(st,hint){const m=$('#mic');if(!m)return;m.classList.toggle('hi
 const U=()=>UNITS[S.unit];
 function unitProg(id){id=id||S.unit;P.prog[id]=P.prog[id]||{};return P.prog[id];}
 const fbRaw=(st,sit)=>{const u=U();return u&&u.fb[st+'|'+sit];};
-function FB(st,sits,vars){const u=U();let o=null;for(const s of [].concat(sits)){o=fbRaw(st,s);if(o)break;}let t=o?L(o):'';Object.entries(vars||{}).forEach(([k,v])=>{t=t.split('{'+k+'}').join(v);});return t;}
+function FB(st,sits,vars){const u=U();let o=null;for(const s of [].concat(sits)){o=fbRaw(st,s);if(o)break;}let t=o?L(o):'';const alts=t.split(/\s+\/\s+/).map(x=>x.trim()).filter(Boolean);if(alts.length>1)t=pickOne(alts);Object.entries(vars||{}).forEach(([k,v])=>{t=t.split('{'+k+'}').join(v);});return t;}
 function praise(){const o=fbRaw('Speak & Stack','칭찬 (무작위, / 로 구분)');const a=o?L(o).split('/').map(x=>x.trim()).filter(Boolean):[];return a.length?pickOne(a):ko_en('잘했어!','Great!');}
 const norm=t=>String(t||'').toLowerCase().replace(/[’]/g,"'").replace(/[^a-z' ]/g,' ').replace(/\s+/g,' ').trim();
 const lockOf=(u,word)=>{const w=norm(word).split(' ').pop();const irr={kept:'keep',began:'begin',begun:'begin'};const base=irr[w]||w;for(const [type,list] of Object.entries(u.locks||{})){for(const v of list){const stem=v.replace(/e$/,'');if(base===v||base.startsWith(stem))return {type,verb:v};}}return null;};
 const lockIcon='🔒';
-function labelOf(u,b){return u.level===1?(u.labels[b[1]]||''):'';}
+function labelOf(u,b){return (u.labels||{})[b[1]]||'';}
 const labOpt=(u,b)=>b[2]||labelOf(u,b);
 function rowOf(u,blocks,o={}){const r=h('div','row'+(blocks.length>=4?' tight n'+blocks.length:''));blocks.forEach(b=>{if(!b)return;const lk=b[1]==='verb'&&lockOf(u,b[0]);r.appendChild(blk(b[0],b[1],{label:o.labels?labOpt(u,b):'',lock:lk?lockIcon:''}));});return r;}
 
@@ -218,7 +218,7 @@ function rTrans(){const u=U(),i=S.stage;screen(u.level);BGM.set(null);const pr=u
 
 /* ================= ① Warm-Up ================= */
 const pad=n=>String(n).padStart(2,'0');
-const lab=(u,b,tight)=>{if(b[2])return b[2];const t=(u.labels||{})[b[1]]||'';return t.length<=(tight?7:9)?t:'';};
+const lab=(u,b,tight)=>b[2]||(u.labels||{})[b[1]]||'';
 function qcard(ko,no){return h('div','card qcard',`<span class="no">${no||''}</span>${ko}`);}
 function rWarm(){const u=U(),w=u.warmup,i=S.idx,s=w[i];const b=unitFrame(0,{cls:'wu'});
   b.appendChild(h('h4','',"Today's sentence"+(w.length>1?'s':'')));const c=h('div','card',`<div class="ko">${s.ko}</div>`);const row=h('div','row');
@@ -323,7 +323,7 @@ function rBuild(){const u=U(),items=u.build,i=S.idx,pr=unitProg();if(i>=items.le
   const w=h('div','work');const row=h('div','row'+(it.blocks.length>=4?' tight':''));let hole=null;
   it.blocks.forEach(bl=>{if(bl){const lk=bl[1]==='verb'&&lockOf(u,bl[0]);row.appendChild(blk(bl[0],bl[1],{label:lab(u,bl,it.blocks.length>=4),lock:lk?lockIcon:''}));}else{hole=h('div','hole','?');hole.style.setProperty('--c',`var(--${it.hole.role})`);row.appendChild(hole);}});
   const bank=h('div','bank');let tries=0,done=false,helped=false;const vb=it.blocks.find(x=>x&&x[1]==='verb');const lk=vb&&lockOf(u,vb[0]);
-  const next=()=>{S.idx++;go('unit');};
+  const next=()=>{S.idx++;go('unit');};setNext(true,next);   // 프로토타입: 언제든 넘어갈 수 있음
   const reason=o=>{if(lk&&it.hole.role==='key'){if(o[1]!=='key')return FB('Block Build','열쇠 없음 (동사원형)');return FB('Block Build',lk.type==='to'?'열쇠 오답: to 자물쇠':'열쇠 오답: -ing 자물쇠',{verb:lk.verb});}
     if(o[1]!==it.hole.role)return FB('Block Build',['역할 오답: '+it.hole.role,it.hole.role==='subj'?'역할 오답(정답이 주어일 때)':'역할 오답(정답이 동사일 때)','뜻 오답']);return FB('Block Build','뜻 오답');};
   shuffle(it.options).forEach(o=>{const tile=h('button','tile');tile.appendChild(blk(o[0],o[1]));tile.dataset.t=o[0];
@@ -389,13 +389,13 @@ function rSpeak(){const u=U(),items=u.speak,pr=unitProg();pr.floors=pr.floors||[
         else{SFX.bad();t.classList.remove('shake');void t.offsetWidth;t.classList.add('shake');if(++wrongs>=2){const g=[...bank.children].find(x=>x.dataset.t===it.blocks[pos][0]&&!x.classList.contains('used'));if(g)g.firstChild.classList.add('glow');}}};bank.appendChild(t);});
     main.appendChild(bank);
     if(SR&&!window.BB_FAKE){const mo=h('button','micon',ko_en('🎤 마이크 켜기','🎤 Turn on mic'));mo.onclick=()=>{S.noMic=false;P.mic=null;needMic(()=>rerender());};main.appendChild(mo);}}
-  ghost();needMic(()=>{if(S.noMic)bankMode();else ask();});}
+  ghost();setNext(true,nextItem);needMic(()=>{if(S.noMic)bankMode();else ask();});}
 
 /* ================= ⑤ Talk to Blocky ================= */
 const ingOf=w=>/ie$/.test(w)?w.slice(0,-2)+'ying':/[^e]e$/.test(w)?w.slice(0,-1)+'ing':/^[^aeiou]*[aeiou][^aeiouwxy]$/.test(w)?w+w.slice(-1)+'ing':w+'ing';
 function rTalk(){const u=U(),turns=u.talk,pr=unitProg(),i=S.idx;if(i===0||!S.tk)S.tk={log:[]};
   const b=unitFrame(4,{mic:true});b.style.paddingTop='8px';b.appendChild(h('div','hintl',pad(Math.min(i+1,turns.length))+' / '+pad(turns.length)));
-  const chat=h('div','chat');b.appendChild(chat);
+  const chat=h('div','chat');b.appendChild(chat);setNext(true,()=>{S.idx++;go('unit');});   // 프로토타입: 언제든 넘어갈 수 있음
   const addB=(t,face)=>{const m=h('div','msg',`<img src="img/${face||'f_base'}.webp" alt=""><div class="bub">${md(t)}</div>`);chat.appendChild(m);while(chat.children.length>3)chat.firstChild.remove();};
   const addMe=bls=>{const m=h('div','msg me');const bu=h('div','bub');bls.forEach(bl=>bu.appendChild(blk(bl[0],bl[1])));m.append(bu,h('div','av',P.icon||'🦊'));chat.appendChild(m);while(chat.children.length>3)chat.firstChild.remove();};
   S.tk.log.slice(-2).forEach(m=>m.who==='b'?addB(m.t,m.face):addMe(m.blocks));
