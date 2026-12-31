@@ -22,7 +22,7 @@ const ko_en=(k,e)=>P.lang==='ko'?k:e;
 const $=s=>document.querySelector(s);
 const app=$('#app');
 const h=(tag,cls,html)=>{const d=document.createElement(tag);if(cls)d.className=cls;if(html!==undefined)d.innerHTML=html;return d;};
-const md=t=>BBLib.autoBold(String(t||'')).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\[pause(:\d+)?\]/g,'');
+const md=t=>BBLib.autoBold(BBLib.stripMarks(String(t||''))).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\[pause(:\d+)?\]/g,'');
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
 const pickOne=a=>a[Math.floor(Math.random()*a.length)];
 
@@ -46,6 +46,7 @@ function speak(text,done,onSeg){done=done||(()=>{});const tok=++speakToken,my=RT
   if(useSynth)synth.cancel();
   const next=()=>{if(tok!==speakToken||my!==RT){return;}if(i>=list.length){fin();return;}const s=list[i++];
     if(s.pause){setTalking(false);setTimeout(next,window.BB_FAST?5:s.pause);return;}
+    if(s.cue!=null){if(onSeg)try{onSeg(s);}catch(e){console.error(e);}next();return;}
     let fired=false;const fire=()=>{if(fired||tok!==speakToken||my!==RT)return;fired=true;setTalking(true);if(onSeg)try{onSeg(s);}catch(e){console.error(e);}};
     if(!useSynth){fire();setTimeout(next,window.BB_FAST?12:Math.max(500,s.say.length*(s.en?75:110)));return;}
     const u=new SpeechSynthesisUtterance(s.say);u.lang=s.en?'en-US':'ko-KR';const v=pickVoice(s.en?'en':'ko');if(v)u.voice=v;u.rate=s.en?0.85:1;u.pitch=1.15;
@@ -256,7 +257,7 @@ function rTime(){const u=U(),scenes=u.time,pr=unitProg();const b=unitFrame(1,{no
     curRow=row.map(b=>b.slice());sizeSlots();}
   function showGrid(rows,instant){gridOff();slots.style.display='none';echo.classList.remove('show');const long=rows.some(r=>r.map(x=>x[0]).join('').length>16);const g=h('div','gridN'+(long?' one':''));if(long)st.classList.add('wide');
     rows.forEach((row,k)=>{const r=h('div','r');row.forEach(bl=>{const d=blk(bl[0],bl[1]);if(!instant){d.classList.add('drop');later(()=>d.classList.remove('drop'),150+k*300);}r.appendChild(d);});g.appendChild(r);});arena.insertBefore(g,echo);}
-  const DUR={snap:500,swap:900,wobble:900,collapse:1500,restore:700,grid:1400,echo:1500};
+  const DUR={snap:500,swap:900,wobble:900,collapse:1500,restore:700,grid:1400,echo:1500,flash:450};
   const dur=op=>op.op==='row'?(op.gap||(op.anim==='show'?350:650)):op.op==='echo'?(op.ms||1500):(DUR[op.op]||300);
   function exec(op){const o=op.op;
     if(o==='row')renderRow(op.row,op.anim,false,op.quiet);
@@ -266,6 +267,7 @@ function rTime(){const u=U(),scenes=u.time,pr=unitProg();const b=unitFrame(1,{no
     else if(o==='collapse'){[...slots.children].forEach(x=>{x.classList.remove('wob');x.classList.add('fall');});msg.firstChild.textContent=ko_en('✕  순서가 바뀌면 무너져요','✕  Wrong order — it falls!');msg.classList.add('show');SFX.fall();motion('tilt');echo.classList.remove('show');}
     else if(o==='restore'){msg.classList.remove('show');renderRow(op.row,'show',false,true);[...slots.children].forEach(x=>x.classList.add('flash'));SFX.ok();motion('jump');}
     else if(o==='grid')showGrid(op.rows,false);
+    else if(o==='flash'){const d=slots.children[op.index];if(d){d.classList.remove('flash');void d.offsetWidth;d.classList.add('flash');SFX.snap();}}
     else if(o==='echo'){echo.textContent=op.text;echo.classList.add('show');}}
   /* 동작은 한 줄로 서서 차례대로 실행된다. 말이 빨라 밀리면 기다리는 시간을 줄인다. */
   let Q=[],busy=false,idle=null,batch=0;
@@ -273,7 +275,7 @@ function rTime(){const u=U(),scenes=u.time,pr=unitProg();const b=unitFrame(1,{no
     const behind=Q.some(x=>x.b!==it.b);later(pump,behind?Math.min(dur(it.op),220):dur(it.op));};
   const enqueue=ops=>{if(!ops||!ops.length)return;batch++;ops.forEach(op=>Q.push({op,b:batch}));if(!busy)pump();};
   const whenIdle=fn=>{if(!busy&&!Q.length)fn();else idle=fn;};
-  const setStage=k=>{/* k번째 씬이 시작될 때의 무대 */let f=null;for(let q=k-1;q>=0;q--){if(scenes[q].type==='scene'){f=scenes[q].final;break;}}
+  const setStage=k=>{/* k번째 씬이 시작될 때의 무대 */let f=null,ps=null;for(let q=k-1;q>=0;q--){if(scenes[q].type==='scene'){if(!f)f=scenes[q].final;if(!ps&&scenes[q].pos)ps=scenes[q].pos;if(f&&ps)break;}}st.classList.toggle('center',ps==='center');
     Q=[];busy=false;idle=null;msg.classList.remove('show');echo.classList.remove('show');curRow=[];slots.innerHTML='';gridOff();
     if(f){renderRow(f.row||[],'show',true);if(f.grid)showGrid(f.grid,true);}sizeSlots();};
   /* 미리보기: 이 씬에서 언제 무엇이 일어나는지 글로 보여 준다 */
@@ -284,8 +286,8 @@ function rTime(){const u=U(),scenes=u.time,pr=unitProg();const b=unitFrame(1,{no
         else BBLib.align(a.map(o),b.map(o)).ops.forEach(e=>{if(e.k==='ins')out.push('"'+b[e.j][0]+'" 블록이 내려옴');else if(e.k==='rep')out.push('"'+a[e.i][0]+'" → "'+b[e.j][0]+'"');else if(e.k==='del')out.push('"'+a[e.i][0]+'" 블록이 빠짐');
           else if((a[e.i][2]||'')!==(b[e.j][2]||''))out.push('"'+b[e.j][0]+'" 자물쇠 '+(b[e.j][2]==='open'?'열림':'잠김'));});
         row=b.map(x=>x.slice());return out.join(', ')||'그대로';}
-      return {snap:'블록이 반짝',echo:'문장이 크게 뜸',swap:'앞의 두 블록이 자리를 바꿈',wobble:'흔들림',collapse:'무너짐',restore:'제자리로 돌아옴',grid:'표가 나타남'}[op.op]||op.op;};
-    const bolds=segs(L(sc.say)).filter(x=>x.bold&&x.en).map(x=>x.t);const lines=[];
+      return {snap:'블록이 반짝',echo:'문장이 크게 뜸',swap:'앞의 두 블록이 자리를 바꿈',wobble:'흔들림',collapse:'무너짐',restore:'제자리로 돌아옴',grid:'표가 나타남',flash:'"'+((row[op.index]||[])[0]||'')+'" 블록이 반짝'}[op.op]||op.op;};
+    const raw=L(sc.say);const marks=[];raw.replace(/\{([^}]*)\}/g,(m,b)=>{marks.push(b.trim());return '';});const bolds=marks.length?marks.map(x=>'{'+x+'}'):segs(raw).filter(x=>x.bold&&x.en).map(x=>x.t);const lines=[];
     const add=(when,ops)=>{if(ops&&ops.length)lines.push('<div><b>'+when+'</b><span>'+ops.map(tell).join(' → ').replace(/</g,'&lt;')+'</span></div>');};
     add('씬이 시작될 때',tl.start);Object.keys(tl.cues).map(Number).sort((a,b)=>a-b).forEach(n=>add('"'+(bolds[n]||'?')+'"를 읽을 때',tl.cues[n]));add('대사가 끝난 뒤',tl.end);
     box.innerHTML='<h4>씬 '+sc.id+' · 언제 무엇이</h4>'+(lines.join('')||'<div><span>블록 동작 없음 (말만 함)</span></div>');}
@@ -298,9 +300,10 @@ function rTime(){const u=U(),scenes=u.time,pr=unitProg();const b=unitFrame(1,{no
     if(sc.type==='tap_check'){if(fc)fc.hidden=false;motion('talk');runCheck(sc);return;}
     if(fc)fc.hidden=true;host.style.visibility='';
     const tl=(sc.tl&&(sc.tl[P.lang]||sc.tl.ko))||{start:[],cues:{},end:[]};echo.classList.remove('show');if(S.preview)showPlan(sc,tl);
-    const m=String(sc.motion||'talk').split('→');motion(m[0]);enqueue(tl.start);let n=0;
+    if(sc.pos)st.classList.toggle('center',sc.pos==='center');
+    const m=String(sc.motion||'talk').split('→');motion(m[0]);enqueue(tl.start);let n=0;const marked=/\{[^}]*\}/.test(L(sc.say));
     say(L(sc.say),()=>{if(m[1])motion(m[1]);enqueue(tl.end);whenIdle(()=>later(nextScene,700));},
-      seg=>{if(!(seg.bold&&seg.en))return;const hk=tl.cues[n++];if(hk)enqueue(hk);});}
+      seg=>{if(seg.cue!=null){const hk=tl.cues[seg.cue];if(hk)enqueue(hk);return;}if(marked||!(seg.bold&&seg.en))return;const hk=tl.cues[n++];if(hk)enqueue(hk);});}
   function runCheck(sc){const k=scenes.slice(0,S.idx+1).filter(x=>x.type==='tap_check').length;const sent=sc.options.some(o=>o.length>=2);
     const box=h('div','check',`<div class="ckcard"><span class="tag">CHECK UP<i>${k} / ${nCheck}</i></span><h3>${md(L(sc.say))}</h3><div class="opts${sent?' col':''}"></div></div>`);const opts=box.querySelector('.opts');let tries=0,done=false;
     sc.options.forEach((o,idx)=>{const bt=h('button','opt'+(sent?' line':''));

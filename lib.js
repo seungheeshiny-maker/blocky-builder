@@ -25,11 +25,17 @@ function autoBold(text){
   return t.replace(/\u0001(\d+)\u0002/g,(m,i)=>keep[+i]);
 }
 const isEn=t=>/^[A-Za-z0-9 ,.'’!?\-:;()]+$/.test(t);
+const ACTS=['등장','바뀜','끼움','교체','강조','완성','지움','표','무너짐','흔들림'];
+const END_RE=new RegExp('\\[\\s*(?:'+ACTS.join('|')+')[^\\]]*\\]','g');
+const CUE_RE=/\{[^}]*\}/g;
+/* 대사에서 표시를 뗀다: 말풍선·음성용 */
+function stripMarks(text){return String(text==null?'':text).replace(END_RE,'').replace(CUE_RE,'').replace(/\s{2,}/g,' ').replace(/\s+([,.!?])/g,'$1').trim();}
 function segs(text){
-  const out=[];
-  autoBold(text).replace(/…/g,'[pause:700]').split(/(\*\*[^*]+\*\*|\[pause(?::\d+)?\])/g).forEach(p=>{
+  const out=[];let k=0;
+  autoBold(String(text==null?'':text).replace(END_RE,'')).replace(/…/g,'[pause:700]').split(/(\*\*[^*]+\*\*|\[pause(?::\d+)?\]|\{[^}]*\})/g).forEach(p=>{
     if(!p)return;const pm=p.match(/^\[pause(?::(\d+))?\]$/);
     if(pm){out.push({pause:pm[1]?+pm[1]:800});return;}
+    if(/^\{[^}]*\}$/.test(p)){out.push({cue:k++});return;}
     const bold=p.startsWith('**');let t=bold?p.slice(2,-2):p;
     t=t.replace(/[—…"“”_]/g,' ').replace(/\s+/g,' ').trim();
     if(!t||/^[\s.,!?]+$/.test(t))return;
@@ -212,6 +218,65 @@ function planScene(U,r,stage,warn){
   return {out,fin,cur};
 }
 
+
+/* ---------- 대사 속 표시( {동작: 내용} · [동작: 내용] )로 씬을 푼다 ---------- */
+const POS={'중앙':'center','가운데':'center','우측':'right','오른쪽':'right'};
+function parseMarks(line){ /* → {cues:[{act,arg}], end:[{act,arg}], text(표시 뗀 것)} */
+  line=String(line==null?'':line);const cues=[],end=[];
+  const one=(body,where)=>{const m=body.match(/^\s*([^:：]+?)\s*(?:[:：]\s*([\s\S]*))?$/);if(!m)return null;const act=m[1].trim(),arg=(m[2]||'').trim();
+    if(ACTS.indexOf(act)<0)throw new Error('"'+body.trim()+'" — 동작 이름을 모릅니다. 쓸 수 있는 동작: '+ACTS.join(' · '));return {act,arg,where};};
+  line.replace(CUE_RE,m=>{cues.push(one(m.slice(1,-1),'동시'));return '';});
+  line.replace(END_RE,m=>{end.push(one(m.slice(1,-1),'끝'));return '';});
+  return {cues,end,text:stripMarks(line)};
+}
+function planMarked(U,r,stage,warn){
+  let cur=cp(stage.row);let grid=null;let lastSlot=-1;
+  const needRoles=(row,what)=>{const bad=row.filter(b=>!b.role);if(bad.length)throw new Error(what+'의 "'+bad.map(b=>b.t).join('", "')+'" 블록에 역할이 없습니다. 처음 나오는 블록은 '+bad[0].t+'(subj)처럼 역할을 써 주세요.');
+    const un=row.filter(b=>ROLES.indexOf(b.role)<0);if(un.length)throw new Error(what+'의 역할 "'+un[0].role+'"을(를) 모릅니다. 쓸 수 있는 역할: '+ROLES.join(', '));};
+  const relock=row=>{setLocks(U,row,hasKey(row)?'open':'locked');return row;};
+  const findIdx=(t,role)=>{const q=nrm(t);let k=cur.findIndex(b=>nrm(b.t)===q||nrm(b.t).replace(/[.?!]$/,'')===q.replace(/[.?!]$/,''));if(k<0&&role)k=cur.findIndex(b=>b.role===role);return k;};
+  const rowOp=(row,anim,extra)=>Object.assign({op:'row',row:pack(row),anim:anim||'diff'},extra||{});
+  const run=(mk)=>{ /* 표시 하나 → 동작 목록 */
+    const {act,arg}=mk;const ops=[];
+    if(act==='등장'){if(!arg)throw new Error('등장: 블록 문장을 써 주세요. 예 {등장: I(subj) | am(verb) | busy.(comp)}');const A=inherit(parseRow(arg),cur);needRoles(A,'등장');relock(A);cur=A;ops.push(rowOp(A,'diff'));}
+    else if(act==='바뀜'){if(!arg)throw new Error('바뀜: "am → was"처럼 써 주세요.');
+      arg.split(/\s*,\s*/).forEach(pair=>{const m=pair.match(/^(.+?)\s*(?:→|->|=>)\s*(.+)$/);if(!m)throw new Error('바뀜: "'+pair+'" — "am → was" 모양이어야 합니다.');
+        const from=parseBlock(m[1]),to=parseBlock(m[2]);const k=findIdx(from.t,from.role);if(k<0)throw new Error('바뀜: 무대에 "'+from.t+'" 블록이 없습니다. (지금 무대: '+(sent(cur)||'비어 있음')+')');
+        cur=cp(cur);cur[k]={t:to.t,role:to.role||cur[k].role,label:to.label||cur[k].label,lock:''};});
+      relock(cur);ops.push(rowOp(cur,'diff'));lastSlot=-1;}
+    else if(act==='끼움'){if(!arg)throw new Error('끼움: 블록을 써 주세요. 예 {끼움: last night.(time)}');
+      let m=arg.match(/^(.+?)\s+(뒤에|앞에)\s+(.+)$/);let at=cur.length,blocksStr=arg;
+      if(m){const anchor=parseBlock(m[1]);const k=findIdx(anchor.t,anchor.role);if(k<0)throw new Error('끼움: 무대에 "'+anchor.t+'" 블록이 없습니다.');at=m[2]==='뒤에'?k+1:k;blocksStr=m[3];}
+      const add=parseRow(blocksStr);needRoles(add,'끼움');cur=cp(cur);cur.splice(at,0,...add);relock(cur);ops.push(rowOp(cur,'diff'));}
+    else if(act==='교체'){if(!arg)throw new Error('교체: 바꿔 끼울 말을 써 주세요. 예 {교체: busy.}');const it=parseBlock(arg);
+      let k=-1;if(it.role){const c=cur.map((b,i)=>b.role===it.role?i:-1).filter(i=>i>=0);k=c.length===1?c[0]:(lastSlot>=0&&cur[lastSlot]&&cur[lastSlot].role===it.role?lastSlot:c[0]);}
+      else k=lastSlot>=0?lastSlot:-1;
+      if(k<0||!cur[k])throw new Error('교체: 어느 자리를 바꿀지 모르겠습니다. 처음 한 번은 busy.(comp)처럼 역할을 써 주세요.');
+      cur=cp(cur);cur[k]={t:it.t,role:it.role||cur[k].role,label:it.label||cur[k].label,lock:''};relock(cur);lastSlot=k;ops.push(rowOp(cur,'diff'));}
+    else if(act==='강조'){if(!arg)throw new Error('강조: 반짝일 블록을 써 주세요. 예 {강조: was}');const it=parseBlock(arg);const k=findIdx(it.t,it.role);if(k<0)throw new Error('강조: 무대에 "'+it.t+'" 블록이 없습니다.');lastSlot=k;ops.push({op:'flash',index:k});}
+    else if(act==='완성'){if(arg){const A=inherit(parseRow(arg),cur);needRoles(A,'완성');relock(A);if(sent(A)!==sent(cur)){cur=A;ops.push(rowOp(A,'diff'));}}
+      if(!cur.length)throw new Error('완성: 무대에 블록이 없습니다.');ops.push({op:'snap'});ops.push({op:'echo',text:sent(cur),ms:2500});}
+    else if(act==='지움'){cur=[];grid=null;ops.push(Object.assign(rowOp([],'show'),{quiet:1}));}
+    else if(act==='표'){if(!arg)throw new Error('표: 문장을 // 로 나눠 써 주세요. 예 {표: I(subj) | was(verb) // You | were}');
+      const G=arg.split(/\s*(?:\/\/|\n)\s*/).map(x=>x.trim()).filter(Boolean).map(parseRow);
+      G.forEach((row,ri)=>row.forEach((b,ci)=>{if(!b.role){for(let q=ri-1;q>=0;q--){if(G[q][ci]&&G[q][ci].role){b.role=G[q][ci].role;break;}}}}));G.forEach((row,ri)=>needRoles(row,'표 '+(ri+1)+'번째 줄'));
+      grid=G.map(pack);ops.push({op:'grid',rows:grid});}
+    else if(act==='무너짐'){if(cur.length<2)throw new Error('무너짐: 무대에 블록이 2개 이상 있어야 합니다.');let a=0,b=1;
+      if(arg){const m=arg.replace(/→\s*복구\s*$/,'').match(/^(.+?)\s*(?:↔|<->|<=>)\s*(.+)$/);if(!m)throw new Error('무너짐: "They ↔ were"처럼 써 주세요 (비우면 앞의 두 블록).');a=findIdx(parseBlock(m[1]).t);b=findIdx(parseBlock(m[2]).t);if(a<0||b<0)throw new Error('무너짐: 무대에 없는 블록입니다.');}
+      const W=cp(cur);const tmp=W[a];W[a]=W[b];W[b]=tmp;ops.push(rowOp(W,'diff'));ops.push({op:'wobble'});ops.push({op:'collapse'});ops.push({op:'restore',row:pack(cur)});}
+    else if(act==='흔들림'){if(!arg)throw new Error('흔들림: 틀린 문장을 써 주세요. 예 [흔들림: I | enjoy | read(verb) | books.]');const W=inherit(parseRow(arg),cur);needRoles(W,'흔들림');W.forEach(b=>{const s=cur.find(x=>same(x,b));b.lock=s?s.lock:'';});
+      ops.push(rowOp(W,'diff'));ops.push({op:'wobble'});ops.push(Object.assign(rowOp(cur,'show'),{quiet:1}));}
+    return ops;};
+  const ko=parseMarks(r.say.ko),en=parseMarks(r.say.en);
+  const tlKo={start:[],cues:{},end:[]};ko.cues.forEach((mk,k)=>{tlKo.cues[k]=run(mk);});ko.end.forEach(mk=>{tlKo.end.push(...run(mk));});
+  let tlEn;
+  if(en.cues.length===ko.cues.length&&en.end.length===ko.end.length){tlEn={start:[],cues:Object.assign({},tlKo.cues),end:tlKo.end.slice()};
+    en.cues.forEach((mk,k)=>{const a=ko.cues[k];if(mk.act!==a.act)warn('영어 대사 '+(k+1)+'번째 표시가 한국어와 다릅니다 ('+a.act+' / '+mk.act+'). 한국어 표시대로 움직입니다.');});}
+  else{if(en.cues.length||en.end.length)warn('영어 대사의 표시 개수가 한국어와 다릅니다. 영어에서는 말 시작과 동시에 차례로 움직입니다.');
+    tlEn={start:[].concat(...Object.keys(tlKo.cues).map(k=>tlKo.cues[k])),cues:{},end:tlKo.end.slice()};}
+  return {out:{ko:{tl:tlKo,text:r.say.ko.replace(END_RE,'')},en:{tl:tlEn,text:(en.cues.length===ko.cues.length?r.say.en:en.text).replace(END_RE,'')}},fin:{row:pack(cur),grid},cur};
+}
+
 /* ---------- ② 엑셀 → 앱 데이터 ---------- */
 const ke=(ko,en)=>({ko:ko==null?'':String(ko),en:en==null||en===''?(ko==null?'':String(ko)):String(en)});
 const str=v=>v==null?'':String(v).trim();
@@ -235,7 +300,7 @@ function convertBook(sheets,fileName){
     /* Blocky Time */
     const T=[];let stage={row:[]};let first=true;
     mine('2_BlockyTime').forEach(r=>{
-      const id=r['씬'],type=str(col(r,'장면 유형')),where=W('Blocky Time 씬 '+id);
+      const id=r['씬'],type=str(col(r,'장면 유형','유형')),where=W('Blocky Time 씬 '+id);
       const line=ke(r['대사 ko'],r['대사 en']);
       if(!line.ko){say('오류',where,'대사가 비어 있습니다.');}
       if(type==='확인 문제'){
@@ -243,12 +308,17 @@ function convertBook(sheets,fileName){
         if(opts.length<2)say('오류',where,'"보기" 칸에 보기를 2개 이상, " / "로 나눠 써 주세요.');
         if(!(ans>=1&&ans<=opts.length))say('오류',where,'"정답 번호"는 1~'+opts.length+' 사이 숫자여야 합니다.');
         T.push({id,type:'tap_check',say:line,options:opts,answer:(ans||1)-1,wrong:ke(r['오답 피드백 ko'],r['오답 피드백 en'])});return;}
+      const posRaw=str(col(r,'블로키 위치'));const pos=posRaw?POS[posRaw]:null;if(posRaw&&!pos)say('주의',where,'블로키 위치 "'+posRaw+'"을(를) 모릅니다. 중앙 또는 우측으로 써 주세요.');
+      const marked=!type||type==='장면'||/\{[^}]*\}/.test(line.ko)||END_RE.test(line.ko);END_RE.lastIndex=0;
       const cellA=r['블록']==null?'':String(r['블록']),cellB=str(col(r,'바뀐 뒤'));
-      const sc={id,type:'scene',say:{ko:line.ko,en:line.en},motion:'talk',tl:{ko:{start:[],cues:{},end:[]},en:{start:[],cues:{},end:[]}},final:{row:pack(stage.row),grid:null}};
+      const sc={id,type:'scene',say:{ko:line.ko,en:line.en},motion:'talk',pos:pos||null,tl:{ko:{start:[],cues:{},end:[]},en:{start:[],cues:{},end:[]}},final:{row:pack(stage.row),grid:null}};
       const mo=str(col(r,'블로키 모션'));
       if(mo&&MOTIONS.indexOf(mo)<0)say('주의',where,'블로키 모션 "'+mo+'"을(를) 모릅니다. 자동으로 정합니다. ('+MOTIONS.join(', ')+')');
-      sc.motion=mo&&MOTIONS.indexOf(mo)>=0?mo:(first&&(type==='말만 하기'||type==='무대 비우기')?'wave':(AUTO_MOTION[type]||'talk'));first=false;
+      sc.motion=mo&&MOTIONS.indexOf(mo)>=0?mo:(first&&(marked||type==='말만 하기'||type==='무대 비우기')?'wave':(AUTO_MOTION[type]||'talk'));first=false;
       try{
+        if(marked){const p=planMarked(U,{say:line},stage,msg=>say('주의',where,msg));['ko','en'].forEach(l=>{sc.tl[l]=p.out[l].tl;sc.say[l]=p.out[l].text;});sc.final=p.fin;stage={row:p.cur};
+          if(/무너짐|흔들림/.test(line.ko)&&!sc.motion.includes('tilt')&&!mo)sc.motion='tilt→jump';else if(/완성/.test(line.ko)&&!mo)sc.motion='jump';
+          T.push(sc);return;}
         if(TYPES.indexOf(type)<0)throw new Error(type?'장면 유형 "'+type+'"을(를) 모릅니다. 목록에서 골라 주세요.':'장면 유형이 비어 있습니다.');
         const rr={type,say:line,A:[],B:[],grid:[]};
         if(type==='표로 정리')rr.grid=cellA.split(/\r?\n|\s*\/\/\s*/).map(x=>x.trim()).filter(Boolean).map(parseRow);
@@ -277,6 +347,6 @@ function convertBook(sheets,fileName){
 function sheetsOf(XLSX,wb){const o={};wb.SheetNames.forEach(n=>{o[n]=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:null,raw:true,blankrows:true});});return o;}
 function convertTerms(sheets){const a=sheets['용어'];if(!a)return [];const hd=a[0].map(str);return a.slice(1).filter(r=>r&&r.some(v=>v!=null)).map(r=>{const o={};hd.forEach((h,i)=>o[h]=r[i]);return o;}).filter(r=>r['퀴즈 사용 (O/X)']==='O').map(r=>{const pair=r['짝 용어'];return {level:parseInt(String(r['레벨']).charAt(0),10),book:r['처음 등장 권'],term:r['용어'],pair:(pair==null||pair==='—'||pair==='-')?null:pair,desc:r['블로키 한 줄 설명 (음성)'],ex:[r['예문 1 (강조 부분 ** **)'],r['예문 2 (강조 부분 ** **)']].filter(Boolean)};});}
 
-const api={ROLES,TYPES,MOTIONS,autoBold,segs,isEn,nrm,convertBook,convertTerms,sheetsOf,parseRow,align};
+const api={ROLES,TYPES,ACTS,MOTIONS,autoBold,segs,stripMarks,parseMarks,isEn,nrm,convertBook,convertTerms,sheetsOf,parseRow,align};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.BBLib=api;
 })(typeof window!=='undefined'?window:globalThis);
